@@ -1,0 +1,16 @@
+[project]
+name = "farmchain"
+description = "A blockchain for tracking farm produce"
+authors = []
+telemetry = false
+cache_dir = "./.cache"
+requirements = []
+
+[contracts.farmchain]
+path = "contracts/farmchain.clar"
+clarity_version = 2
+epoch = 2.4
+
+[repl]
+costs_version = 2
+parser_version = 2
