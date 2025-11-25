@@ -90,12 +90,53 @@
 (define-constant ERR-INSPECTION-NOT-FOUND (err u406))
 (define-constant ERR-INSUFFICIENT-QUANTITY (err u407))
 
+;; Comprehensive input validation for add-block function
+;; @param farmer-id: Farmer ID to validate
+;; @param crop-type: Crop type to validate
+;; @param quantity: Quantity to validate
+;; @param price-per-unit: Price to validate
+;; @param quality-grade: Quality grade to validate
+;; @param expiry-days: Expiry days to validate
+;; @returns: True if all inputs valid, error otherwise
+(define-private (validate-block-inputs (farmer-id (string-ascii 32))
+                                      (crop-type (string-ascii 32))
+                                      (quantity uint)
+                                      (price-per-unit uint)
+                                      (quality-grade (string-ascii 10))
+                                      (expiry-days uint))
+  (begin
+    (asserts! (> (len farmer-id) u0) ERR-INVALID-INPUT)
+    (asserts! (> (len crop-type) u0) ERR-INVALID-INPUT)
+    (asserts! (> quantity u0) ERR-INVALID-INPUT)
+    (asserts! (> price-per-unit u0) ERR-INVALID-INPUT)
+    (asserts! (> expiry-days u0) ERR-INVALID-INPUT)
+    (asserts! (or (is-eq quality-grade GRADE-A)
+                  (is-eq quality-grade GRADE-B)
+                  (is-eq quality-grade GRADE-C)
+                  (is-eq quality-grade GRADE-PREMIUM)
+                  (is-eq quality-grade GRADE-ORGANIC)) ERR-INVALID-INPUT)
+    (ok true)))
+
+;; Helper function for input validation
+;; @param condition: Boolean condition to check
+;; @param error: Error to return if condition fails
+;; @returns: True if valid, error otherwise
+(define-private (validate-input (condition bool) (error (response bool uint)))
+  (if condition
+    (ok true)
+    error))
+
 ;; Quality grade constants
 (define-constant GRADE-A "A")
 (define-constant GRADE-B "B")
 (define-constant GRADE-C "C")
 (define-constant GRADE-PREMIUM "Premium")
 (define-constant GRADE-ORGANIC "Organic")
+
+;; Time constants
+(define-constant SECONDS-PER-DAY u86400)
+(define-constant MAX-REPUTATION-SCORE u100)
+(define-constant DEFAULT-REPUTATION u100)
 
 ;; Register a new farmer in the system
 ;; @param farmer-id: Unique identifier for the farmer
@@ -121,7 +162,7 @@
         farmer-name: farmer-name,
         registration-date: current-timestamp,
         total-blocks: u0,
-        reputation-score: u100,
+        reputation-score: DEFAULT-REPUTATION,
         contact-info: contact-info,
         verified: false
       })
@@ -189,25 +230,14 @@
                          (notes (string-ascii 100)))
   (let ((new-block-id (+ (var-get block-count) u1))
         (current-timestamp (unwrap-panic (get-stacks-block-info? time (- stacks-block-height u1))))
-        (expiry-timestamp (+ current-timestamp (* expiry-days u86400))) ;; Convert days to seconds
+        (expiry-timestamp (+ current-timestamp (* expiry-days SECONDS-PER-DAY))) ;; Convert days to seconds
         (farmer-data (unwrap! (map-get? farmers { farmer-id: farmer-id }) ERR-FARMER-NOT-FOUND))
         (prev-hash (if (> (var-get block-count) u0)
                       (some (keccak256 (unwrap-panic (get farmer-name (map-get? blocks { block-id: (var-get block-count) })))))
                       none)))
     
-    ;; Validate inputs
-    (asserts! (and (> (len farmer-id) u0)
-                   (> (len crop-type) u0)
-                   (> quantity u0)
-                   (> price-per-unit u0)
-                   (> expiry-days u0)) ERR-INVALID-INPUT)
-    
-    ;; Validate quality grade
-    (asserts! (or (is-eq quality-grade GRADE-A)
-                  (is-eq quality-grade GRADE-B)
-                  (is-eq quality-grade GRADE-C)
-                  (is-eq quality-grade GRADE-PREMIUM)
-                  (is-eq quality-grade GRADE-ORGANIC)) ERR-INVALID-INPUT)
+    ;; Validate all inputs using helper function
+    (try! (validate-block-inputs farmer-id crop-type quantity price-per-unit quality-grade expiry-days))
     
     ;; Store the new block
     (map-set blocks
@@ -305,7 +335,7 @@
     ;; Validate inputs
     (asserts! (and block-exists
                    (> (len inspector) u0)
-                   (<= quality-score u100)) ERR-INVALID-INPUT)
+                   (<= quality-score MAX-REPUTATION-SCORE)) ERR-INVALID-INPUT)
     
     ;; Record the inspection
     (map-set inspections
@@ -422,7 +452,7 @@
     
     ;; Only contract owner can update reputation
     (asserts! (is-eq tx-sender (var-get contract-owner)) ERR-UNAUTHORIZED)
-    (asserts! (<= new-score u100) ERR-INVALID-INPUT)
+    (asserts! (<= new-score MAX-REPUTATION-SCORE) ERR-INVALID-INPUT)
     
     ;; Update farmer reputation
     (map-set farmers
